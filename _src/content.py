@@ -32,15 +32,39 @@ SITE = {
 
 MEDIA = "https://www.neatcom.co.uk/wp-content/uploads/"
 
+# What the business leads with now. DVS, FORS and TPMS are still sold and
+# still earn search traffic, but they are no longer the pitch: they sit
+# behind /compliance/ rather than at the front of the navigation.
 NAV = [
-    ("/progressive-safe-system/", "DVS &amp; PSS"),
-    ("/fors/", "FORS"),
+    ("/ai-cameras/", "AI cameras"),
+    ("/driver-monitoring/", "Driver monitoring"),
+    ("/adas/", "ADAS"),
+    ("/dash-cams/", "Dash cams"),
     ("/tachograph/", "Tachograph"),
     ("/fleet-tracking/", "Tracking"),
-    ("/tpms/", "TPMS"),
     ("/products/", "Products"),
-    ("/faqs/", "FAQs"),
+    ("/compliance/", "Compliance"),
     ("/contact/", "Contact"),
+]
+
+# What an AI camera actually flags, in the cab and on the upload. The whole
+# commercial argument rests on this list being specific. "AI powered" means
+# nothing to a transport manager; "phone to the ear, driver warned before
+# the office sees it" means something.
+DMS_EVENTS = [
+    ("Phone use", "Hand to ear or a handset in view while the vehicle is moving."),
+    ("Distraction", "Eyes off the road ahead for longer than a set interval."),
+    ("Fatigue", "Eye closure, blink rate and head nod, caught before the driver notices it."),
+    ("Smoking", "Cigarette in the cab, where policy forbids it."),
+    ("No seatbelt", "Belt not worn once the vehicle is in motion."),
+    ("Driver absent", "Seat occupancy check, so an unmanned moving cab is flagged."),
+]
+
+ADAS_EVENTS = [
+    ("Forward collision warning", "Closing too fast on the vehicle ahead, warned in time to react."),
+    ("Headway monitoring", "Following distance held too short for the speed being driven."),
+    ("Lane departure", "Drifting out of lane without indicating."),
+    ("Pedestrian detection", "A vulnerable road user in the path of the vehicle."),
 ]
 
 # ----------------------------------------------------------------------

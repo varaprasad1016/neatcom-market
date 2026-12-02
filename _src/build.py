@@ -22,7 +22,8 @@ import shutil
 from datetime import date
 from pathlib import Path
 
-from content import CATEGORY_BLURB, FAQS, MEDIA, NAV, PRODUCTS, SITE
+from content import (ADAS_EVENTS, CATEGORY_BLURB, DMS_EVENTS, FAQS, MEDIA, NAV,
+                     PRODUCTS, SITE)
 
 OUT = Path(__file__).parent / "dist"
 ASSETS = Path(__file__).parent / "assets"
@@ -113,8 +114,9 @@ def header(path: str) -> str:
   <div class="mobnav"><div class="wrap">{links('mob')}</div></div>
 </header>
 <div class="strip"><div class="wrap">
-  <span>&#9888; <b>London DVS:</b> HGVs over 12t rated 0&ndash;2 stars need a Progressive Safe System.</span>
-  <a href="{u('/progressive-safe-system/#check')}">Check your star rating &rarr;</a>
+  <span><b>Every clip, reviewed by the camera first.</b> Phone use, fatigue and tailgating
+    flagged in the cab, not found weeks later in a folder.</span>
+  <a href="{u('/ai-cameras/')}">See what it catches &rarr;</a>
 </div></div>
 """
 
@@ -288,68 +290,68 @@ ORG_LD = {
 # ----------------------------------------------------------------------
 
 def build_home() -> None:
-    featured = "".join(product_card(c, n, i) for c, n, i, _ in PRODUCTS[25:29])
+    recorders = [p for p in PRODUCTS if p[0] == "Vehicle video recorders"][:4]
+    featured = "".join(product_card(c, n, i) for c, n, i, _ in recorders)
     body = f"""<main id="main">
 <section class="hero"><div class="wrap">
   <div class="hero-grid">
     <div>
-      <p class="eyebrow">Fleet compliance &amp; vehicle safety</p>
-      <h1>Get your lorries legal for London, and keep them moving.</h1>
-      <p class="lede">Neatcom supplies and fits Progressive Safe System kits, DVS camera
-        packages, proximity sensors, tracking and tachograph services for UK fleets.
-        Survey, supply, installation and the paperwork, from one supplier.</p>
+      <p class="eyebrow">AI cameras &middot; driver monitoring &middot; telematics</p>
+      <h1>The camera that tells you before the insurer does.</h1>
+      <p class="lede">AI cameras that spot phone use, fatigue and tailgating as they happen,
+        warn the driver in the cab, and send you the clip. Fitted with the tracking and
+        tachograph the same vehicle already needs.</p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="#quote">Get a fitted quote</a>
-        <a class="btn btn-ghost" href="/progressive-safe-system/">Am I compliant?</a>
+        <a class="btn btn-primary" href="#quote">Book a demo on one vehicle</a>
+        <a class="btn btn-ghost" href="/ai-cameras/">See what it detects</a>
       </div>
       <div class="trustline">
         <span><i class="tick">&#10003;</i> Nationwide mobile fitting</span>
-        <span><i class="tick">&#10003;</i> FORS Bronze, Silver &amp; Gold</span>
+        <span><i class="tick">&#10003;</i> One supplier, one install visit</span>
         <span><i class="tick">&#10003;</i> 3,000+ vehicles supported</span>
       </div>
     </div>
-    <div class="checker" id="check">
-      <p class="eyebrow">30-second check</p>
-      <h3>What is your vehicle's DVS star rating?</h3>
-      <p class="sub" style="margin:6px 0 0">Applies to goods vehicles over 12 tonnes entering
-        Greater London.</p>
-      <div class="stars" role="group" aria-label="Select your DVS star rating">
-        {"".join(f'<button class="star" type="button" aria-pressed="false" data-stars="{n}">{n}&#9733;</button>' for n in range(6))}
+    <div class="checker">
+      <p class="eyebrow">What the camera flags</p>
+      <h3>In the cab, in real time.</h3>
+      <p class="sub" style="margin:6px 0 12px">A warning the driver hears, and a clip you can
+        open. Not a folder somebody has to trawl through afterwards.</p>
+      <div class="kit one">
+        {"".join(f'<div><i class="tick">&#10003;</i> <span><strong>{e(n)}.</strong> {e(d)}</span></div>' for n, d in DMS_EVENTS[:5])}
       </div>
-      <div class="verdict" id="verdict" role="status">Pick a rating. Don't know it? Send us the
-        registrations and we will check the fleet for you.</div>
       <a class="btn btn-primary" href="#quote" style="margin-top:14px;width:100%;justify-content:center">
-        Book a compliance survey</a>
+        See it on your own vehicle</a>
     </div>
   </div>
   <div class="facts">
-    <div class="fact"><b>&pound;550</b><span>Penalty per day for a non-compliant HGV in London</span>
-      <small>TfL DVS penalty charge</small></div>
-    <div class="fact"><b>12t+</b><span>Gross vehicle weight the standard applies to</span>
-      <small>Greater London, 24 hours a day</small></div>
-    <div class="fact"><b>0&ndash;2&#9733;</b><span>Ratings that require a Progressive Safe System</span>
-      <small>3&#9733; and above need no modification</small></div>
-    <div class="fact"><b>{len(PRODUCTS)}</b><span>Cameras, recorders, sensors and kits</span>
-      <small>Supplied and fitted</small></div>
+    <div class="fact"><b>Live</b><span>Events reach you over 4G as they happen</span>
+      <small>Not on a card somebody collects later</small></div>
+    <div class="fact"><b>In-cab</b><span>The driver is warned first, before anyone else sees it</span>
+      <small>Coaching, rather than catching people out</small></div>
+    <div class="fact"><b>8ch</b><span>Cameras on one recorder, road and cab together</span>
+      <small>Front, nearside, rear, interior</small></div>
+    <div class="fact"><b>One fit</b><span>Cameras, tracking and tachograph in a single visit</span>
+      <small>One supplier, one vehicle off the road</small></div>
   </div>
 </div></section>
 
 <section><div class="wrap">
   <div class="section-head"><p class="eyebrow">Start where you are</p>
-    <h2>Three ways fleet managers arrive here.</h2>
-    <p>Most people land with one of three problems. Pick the one that sounds like yours.</p></div>
+    <h2>Three reasons fleets call us.</h2>
+    <p>Most people arrive with one of these. Pick the one that sounds like yours.</p></div>
   <div class="paths">
-    <a class="path" href="/progressive-safe-system/"><span class="k">By regulation</span>
-      <h3>I need to meet DVS, FORS or CLOCS</h3>
-      <p>Star rating checks, Progressive Safe System kits, FORS packages, and the evidence
-         pack for your permit application.</p><span class="go">See what's required &rarr;</span></a>
-    <a class="path" href="/products/"><span class="k">By vehicle</span>
-      <h3>I run tippers, skips, HGVs or vans</h3>
-      <p>Camera counts, sensor positions and monitor sizes differ by body type. We spec the kit
-         against the vehicle rather than selling one bundle to everyone.</p>
-      <span class="go">Browse the hardware &rarr;</span></a>
-    <a class="path" href="/tachograph/"><span class="k">By problem</span>
-      <h3>I'm drowning in tachograph admin</h3>
+    <a class="path" href="/driver-monitoring/"><span class="k">Risk &amp; insurance</span>
+      <h3>My premium keeps going up and I can't prove anything</h3>
+      <p>Driver monitoring and dash cam footage that exonerates your driver in a disputed
+         claim, and shows an underwriter the risk is being managed rather than argued about.</p>
+      <span class="go">See driver monitoring &rarr;</span></a>
+    <a class="path" href="/adas/"><span class="k">Prevention</span>
+      <h3>I want the incident not to happen at all</h3>
+      <p>Forward collision, headway and lane departure warnings that act in the second before
+         a shunt, rather than recording it neatly for the claim.</p>
+      <span class="go">See ADAS &rarr;</span></a>
+    <a class="path" href="/tachograph/"><span class="k">Admin</span>
+      <h3>I'm drowning in tachograph and compliance paperwork</h3>
       <p>Remote download, infringement reporting and analysis, so cards and vehicle units are
          pulled on time without anyone walking to the yard.</p>
       <span class="go">See the tacho service &rarr;</span></a>
@@ -357,10 +359,10 @@ def build_home() -> None:
 </div></section>
 
 <section class="panel"><div class="wrap">
-  <div class="section-head"><p class="eyebrow">Compliance packages</p>
-    <h2>The kits most fleets start with.</h2>
-    <p>Specified against the standard, supplied and fitted, with the documentation your permit
-       application needs.</p></div>
+  <div class="section-head"><p class="eyebrow">The recorder behind it</p>
+    <h2>One box, road and cab together.</h2>
+    <p>The AI runs on the recorder in the vehicle, so detection does not depend on a signal.
+       The clip is what travels, not the whole day's footage.</p></div>
   <div class="grid">{featured}</div>
   <p style="margin-top:22px"><a class="btn btn-ghost btn-sm" href="/products/">
     See all {len(PRODUCTS)} products &rarr;</a></p>
@@ -697,6 +699,123 @@ def main() -> None:
 
     build_home()
 
+    def bullets(rows):
+        return "".join(
+            f'<div><i class="tick">&#10003;</i> <span><strong>{e(n)}.</strong> {e(d)}</span></div>'
+            for n, d in rows)
+
+    build_service(
+        "/ai-cameras/", "AI Cameras for Fleets | In-Cab Detection & Event Upload | Neatcom",
+        "AI cameras that review the footage so nobody has to",
+        "AI dash cameras that detect phone use, fatigue, tailgating and lane departure in "
+        "real time, warn the driver in the cab and upload the clip over 4G.",
+        "AI cameras",
+        "An ordinary camera records everything and tells you nothing. An AI camera watches "
+        "the road and the cab as it drives, warns the driver at the moment it matters, and "
+        "sends you the thirty seconds that count.",
+        f"""<h2>Why fleets moved on from plain dash cams</h2>
+        <p>A recorder that fills a card with footage only earns its keep after something has
+        gone wrong, and only if somebody has the hours to go looking. The cost sits in the
+        looking. An AI camera inverts that: the vehicle decides what is worth your attention
+        and sends only that.</p>
+        <h2>What it watches on the road</h2>
+        <div class="kit one">{bullets(ADAS_EVENTS)}</div>
+        <h2>What it watches in the cab</h2>
+        <div class="kit one">{bullets(DMS_EVENTS)}</div>
+        <h2>Where the processing happens</h2>
+        <p>On the recorder in the vehicle, not in a data centre. Detection carries on through a
+        tunnel, a yard with no signal or a dead patch on the motorway, and only the event clip
+        travels over 4G rather than the whole day's footage. That is the difference between a
+        workable data bill and an unusable one.</p>
+        <h2>What it is worth</h2>
+        <p>Three things, in the order fleets notice them. The driver corrects a habit the week
+        it starts rather than the year it causes a claim. A disputed incident is settled with
+        footage instead of argument. And an underwriter sees a fleet managing risk actively,
+        which is a different conversation from one managing it on paper.</p>""",
+        ("2024/06/13.png", "Four-channel recorder with GPS and 4G, the box the detection runs on"),
+        related=["NC-MVR 4CH HDD-GPS-4G-Hybrid", "NC-MVR 8CH-GPS-4G-Hybrid",
+                 "NC09 Front Compact Camera", "NC8IRA Metal Dome Audio Camera"])
+
+    build_service(
+        "/driver-monitoring/", "Driver Monitoring Systems (DMS) for Fleets | Neatcom",
+        "Driver monitoring that coaches rather than catches out",
+        "Driver facing AI cameras detecting phone use, fatigue, distraction, smoking and "
+        "seatbelt use, with an in-cab warning and an event clip for the office.",
+        "Driver monitoring",
+        "A driver monitoring camera faces the cab and watches for the handful of behaviours "
+        "that precede most incidents. The warning goes to the driver first.",
+        f"""<h2>What it detects</h2>
+        <div class="kit one">{bullets(DMS_EVENTS)}</div>
+        <h2>The in-cab warning is the point</h2>
+        <p>The audible alert fires in the cab before anything reaches the office. A driver who
+        is told the moment their eyes leave the road corrects it themselves, and most never
+        generate a second event. Used that way, the system reduces events rather than
+        collecting them.</p>
+        <h2>Introducing it without a fight</h2>
+        <p>A cab camera lands badly if it arrives unannounced. What works: tell drivers what it
+        looks for and what it does not, show them the in-cab warning comes first, and make
+        clear the footage defends them in a disputed claim as often as it questions them. Run
+        it for a fortnight as information only before anything counts.</p>
+        <h2>What the office sees</h2>
+        <p>An event list with a clip against each one, rather than hours of video. That is what
+        makes a weekly debrief a ten-minute job instead of an afternoon.</p>""",
+        ("2024/05/9-3.png", "Interior camera with audio, used for cab-facing monitoring"),
+        related=["NC8IRA Metal Dome Audio Camera", "NC7IR Metal Dome Camera",
+                 "NC-MVR 4CH HDD-GPS-4G-Hybrid"])
+
+    build_service(
+        "/adas/", "ADAS for Commercial Vehicles | Collision & Lane Warning | Neatcom",
+        "ADAS: the warning that comes before the incident",
+        "Advanced driver assistance for HGVs and vans: forward collision warning, headway "
+        "monitoring, lane departure and pedestrian detection, fitted to existing vehicles.",
+        "ADAS",
+        "Advanced driver assistance watches the road ahead and acts in the second before a "
+        "shunt, rather than recording it neatly for the claim afterwards.",
+        f"""<h2>What it warns on</h2>
+        <div class="kit one">{bullets(ADAS_EVENTS)}</div>
+        <h2>Retrofitted, not factory fitted</h2>
+        <p>Most working fleets are mixed: a few recent vehicles with assistance built in and a
+        long tail of older ones without. Retrofit ADAS brings the older vehicles up to the same
+        standard without replacing them, which is the only version of this that is affordable.</p>
+        <h2>Where it earns its money</h2>
+        <p>Rear-end collisions and lane-change incidents are the two most common and most
+        expensive claims in commercial fleets, and both are preceded by a measurable second or
+        two of warning time. That second is what the system buys.</p>
+        <h2>Fitted alongside everything else</h2>
+        <p>ADAS, cab monitoring, tracking and tachograph go in during the same visit, on the
+        same recorder, with one set of cabling. A vehicle comes off the road once.</p>""",
+        ("2024/05/11-4.png", "Forward-facing compact camera, the road-watching half of the system"),
+        related=["NC09 Front Compact Camera", "NC-UEH09 Housing for Front Compact Camera",
+                 "NC-MVR 8CH HDD-GPS-4G-D1"])
+
+    build_service(
+        "/dash-cams/", "Fleet Dash Cams | Road & Cab Recording with 4G Upload | Neatcom",
+        "Dash cams, from one camera to eight",
+        "Road-facing, nearside, rear and interior cameras recording to a vehicle recorder "
+        "with GPS and 4G, so footage can be pulled without going to the vehicle.",
+        "Dash cams",
+        "The footage is only useful if you can get at it. Every camera we fit records to a "
+        "vehicle recorder with GPS and 4G, so the office can pull a clip without finding the "
+        "lorry first.",
+        """<h2>How many cameras</h2>
+        <ul>
+          <li><strong>One</strong>, road facing, for a van that mainly needs a witness.</li>
+          <li><strong>Two</strong>, road and cab, once driver monitoring is wanted.</li>
+          <li><strong>Four</strong>, adding nearside and rear, for rigids working in traffic.</li>
+          <li><strong>Eight</strong>, full coverage around an artic, including the trailer.</li>
+        </ul>
+        <h2>Why a recorder rather than a stick-on camera</h2>
+        <p>A consumer dash cam keeps its footage to itself. A vehicle recorder stamps position
+        and speed on every frame, survives the vibration and temperature of a working cab, and
+        hands a clip to the office over 4G. When a claim lands eight weeks later, that is the
+        difference between having the evidence and having had it.</p>
+        <h2>Getting the footage out</h2>
+        <p>Pull a clip by date and time from the office, or let an event upload itself when the
+        camera flags something. Either way nobody drives to a depot with a laptop.</p>""",
+        ("2024/05/12-3.png", "Armoured reversing camera, built for a working chassis"),
+        related=["NC1C Tough Reverse Camera", "NC906 Rugged Side Camera",
+                 "NC908-180 Mini 180 Degree Camera", "NC-MVR 4CH SD-GPS-4G-Hybrid"])
+
     build_service(
         "/progressive-safe-system/",
         "Progressive Safe System & DVS Compliance | London HGV | Neatcom",
@@ -849,6 +968,42 @@ def main() -> None:
         A fault raises a warning immediately rather than waiting for a walkaround check. Systems
         are specified by axle count and wheel configuration, including trailers.</p>""",
         None)
+
+    # The compliance hub. DVS, FORS and TPMS are no longer the pitch, but they
+    # are still sold and still earn search traffic, so they keep their pages and
+    # their URLs and sit behind one entry in the navigation rather than four.
+    write("/compliance/", "Fleet Compliance | DVS, FORS, TPMS & Tachograph | Neatcom",
+          "Direct Vision Standard and Progressive Safe System kits, FORS vehicle safety "
+          "packages, tyre pressure monitoring and tachograph services for UK operators.",
+          f"""<main id="main">
+{crumbs([("/", "Home"), ("/compliance/", "Compliance")])}
+<section class="page-head"><div class="wrap">
+  <p class="eyebrow">Compliance</p><h1>The standards, still covered.</h1>
+  <p class="lede" style="margin-top:14px">Safety technology is where most of our work is now,
+    but the compliance side has not gone anywhere. If a contract, a client or a local scheme
+    sets a standard, we fit to it and supply the evidence.</p>
+</div></section>
+<section style="padding-top:26px"><div class="wrap"><div class="paths">
+  <a class="path" href="{u('/progressive-safe-system/')}"><span class="k">London</span>
+    <h3>DVS &amp; Progressive Safe System</h3>
+    <p>Star rating checks, PSS kits and the photographic evidence a permit application
+       needs.</p><span class="go">See what's required &rarr;</span></a>
+  <a class="path" href="{u('/fors/')}"><span class="k">Accreditation</span>
+    <h3>FORS Bronze, Silver &amp; Gold</h3>
+    <p>Vehicle safety equipment specified against the level you are going for, with the
+       install documentation for the audit.</p><span class="go">See the packages &rarr;</span></a>
+  <a class="path" href="{u('/tpms/')}"><span class="k">Tyres</span>
+    <h3>Tyre pressure monitoring</h3>
+    <p>Pressure and temperature warning in the cab, before a slow puncture becomes a blowout
+       on a motorway.</p><span class="go">See TPMS &rarr;</span></a>
+</div>
+<div class="section-head" style="margin-top:44px"><h2>Doing it in one visit</h2>
+  <p>Compliance kit and safety technology share cameras, cabling and the same recorder. Fitting
+     them together costs one day off the road instead of two, and avoids paying twice to run
+     the same loom.</p></div>
+</div></section>
+{quote_band()}
+</main>""", ld=[ORG_LD])
 
     build_products()
     build_rest()
