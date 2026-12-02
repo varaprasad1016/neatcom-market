@@ -1,0 +1,868 @@
+"""Builds the Neatcom site: real HTML files, one per page, no runtime.
+
+Why a generator rather than a page builder. The site this replaces needed
+46 stylesheets and 46 scripts to show text and pictures, and its 29
+products were invisible to Google. Here every page is written to disk as
+finished HTML with its own title, description, canonical and structured
+data. A crawler gets the content in the first response; a browser gets
+one cached stylesheet and the images actually on screen.
+
+    python build.py            -> dist/
+    python -m http.server -d dist 8080   (to look at it)
+
+Nothing here needs installing. Standard library only.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import shutil
+from datetime import date
+from pathlib import Path
+
+from content import CATEGORY_BLURB, FAQS, MEDIA, NAV, PRODUCTS, SITE
+
+OUT = Path(__file__).parent / "dist"
+ASSETS = Path(__file__).parent / "assets"
+TODAY = date.today().isoformat()
+
+pages: list[tuple[str, str]] = []        # (url path, change frequency) for the sitemap
+
+
+BASE = SITE.get("base", "").rstrip("/")
+
+
+def u(path: str) -> str:
+    """An internal URL, prefixed when the site is served from a subpath.
+
+    GitHub Pages serves a project repo from /<repo>/, so a bare "/assets/"
+    would resolve against the user domain and 404. Everything internal goes
+    through here so there is one place that knows.
+    """
+    return BASE + path if path.startswith("/") else path
+
+
+def slug(text: str) -> str:
+    text = text.lower().replace("&", " and ").replace("°", " degree ")
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", text)).strip("-")
+
+
+def e(text: str) -> str:
+    return html.escape(str(text), quote=True)
+
+
+# ----------------------------------------------------------------------
+# Shared furniture
+# ----------------------------------------------------------------------
+
+def head(title: str, desc: str, path: str, extra_ld: list | None = None,
+         og_image: str | None = None) -> str:
+    """Everything above the fold of the HTML itself.
+
+    Each page gets its own title and description. The old site repeated
+    one of them across the lot and duplicated a word in another, which is
+    why its contact page read "Wireless Wireless Vehicle Solutions".
+    """
+    canonical = (SITE["origin"] + path) if not SITE.get("staging") else (
+        SITE.get("preview_origin", SITE["origin"]) + u(path))
+    robots = ("\n<meta name=\"robots\" content=\"noindex,nofollow\">"
+              if SITE.get("staging") else "")
+    blocks = "".join(
+        f'\n<script type="application/ld+json">{json.dumps(b, separators=(",", ":"))}</script>'
+        for b in (extra_ld or []))
+    return f"""<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{e(title)}</title>
+<meta name="description" content="{e(desc)}">
+<link rel="canonical" href="{e(canonical)}">{robots}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{e(SITE['name'])}">
+<meta property="og:title" content="{e(title)}">
+<meta property="og:description" content="{e(desc)}">
+<meta property="og:url" content="{e(canonical)}">
+<meta property="og:image" content="{e(og_image or SITE['logo'])}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1d2733">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://www.neatcom.co.uk">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap">
+<link rel="stylesheet" href="{u('/assets/site.css')}">{blocks}
+"""
+
+
+def header(path: str) -> str:
+    def links(cls: str) -> str:
+        return "".join(
+            f'<a href="{u(link)}"{" aria-current=\"page\"" if path.startswith(link) and link != "/" else ""}>{t}</a>'
+            for link, t in NAV)
+    return f"""<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap bar">
+    <a class="logo" href="{u('/')}" aria-label="{e(SITE['name'])} home">
+      <img src="{e(SITE['logo'])}" alt="{e(SITE['name'])}" width="140" height="34" fetchpriority="high">
+    </a>
+    <nav class="main" aria-label="Main">{links('main')}</nav>
+    <button class="themer" id="themer" type="button" aria-label="Switch between light and dark">&#9680;</button>
+    <a class="callbtn" href="tel:{SITE['tel_link']}">{SITE['tel_display']}</a>
+  </div>
+  <div class="mobnav"><div class="wrap">{links('mob')}</div></div>
+</header>
+<div class="strip"><div class="wrap">
+  <span>&#9888; <b>London DVS:</b> HGVs over 12t rated 0&ndash;2 stars need a Progressive Safe System.</span>
+  <a href="{u('/progressive-safe-system/#check')}">Check your star rating &rarr;</a>
+</div></div>
+"""
+
+
+def crumbs(trail: list[tuple[str, str]]) -> str:
+    parts, items = [], []
+    for i, (url, label) in enumerate(trail):
+        last = i == len(trail) - 1
+        parts.append(e(label) if last else f'<a href="{u(url)}">{e(label)}</a>')
+        items.append({"@type": "ListItem", "position": i + 1, "name": label,
+                      "item": SITE["origin"] + url})
+    ld = json.dumps({"@context": "https://schema.org", "@type": "BreadcrumbList",
+                     "itemListElement": items}, separators=(",", ":"))
+    return (f'<div class="wrap crumbs">{"<span>/</span>".join(parts)}</div>'
+            f'<script type="application/ld+json">{ld}</script>')
+
+
+def quote_band(context: str = "") -> str:
+    """The same next step on every page: quote, call or message."""
+    pre = (f'<textarea id="f-msg" name="message" placeholder="Vehicle types, registrations, '
+           f'deadlines you are working to&hellip;">{e(context)}</textarea>' if context else
+           '<textarea id="f-msg" name="message" placeholder="Vehicle types, registrations, '
+           'deadlines you are working to&hellip;"></textarea>')
+    return f"""
+<section class="quoteband" id="quote">
+  <div class="wrap qgrid">
+    <div>
+      <p class="eyebrow" style="color:#ffc46b">Get a quote</p>
+      <h2>Tell us about the fleet.</h2>
+      <p>We come back with a fitted price, not a list price. If you would rather talk it
+         through, someone who knows the regulations will answer the phone.</p>
+      <div class="contact-list">
+        <a href="tel:{SITE['tel_link']}">&#128222; <span>{SITE['tel_display']}
+          <small>Monday to Friday, trade enquiries welcome</small></span></a>
+        <a href="https://wa.me/{SITE['whatsapp']}" rel="noopener">&#128172; <span>WhatsApp
+          <small>Send a photo of the vehicle and we will spec it</small></span></a>
+        <a href="mailto:{SITE['email']}">&#9993; <span>{SITE['email']}
+          <small>We reply the same working day</small></span></a>
+      </div>
+    </div>
+    <div>
+      <form id="leadform" novalidate>
+        <div class="row2">
+          <div><label for="f-name">Your name *</label>
+            <input id="f-name" name="name" autocomplete="name" required></div>
+          <div><label for="f-co">Company *</label>
+            <input id="f-co" name="company" autocomplete="organization" required></div>
+        </div>
+        <div class="row2">
+          <div><label for="f-email">Email *</label>
+            <input id="f-email" name="email" type="email" autocomplete="email" required></div>
+          <div><label for="f-tel">Phone</label>
+            <input id="f-tel" name="phone" type="tel" autocomplete="tel"></div>
+        </div>
+        <div class="row2">
+          <div><label for="f-size">Fleet size</label>
+            <select id="f-size" name="fleet_size">
+              <option value="">Select&hellip;</option><option>1&ndash;5 vehicles</option>
+              <option>6&ndash;20 vehicles</option><option>21&ndash;50 vehicles</option>
+              <option>51&ndash;200 vehicles</option><option>200+ vehicles</option>
+            </select></div>
+          <div><label for="f-need">What do you need? *</label>
+            <select id="f-need" name="requirement" required>
+              <option value="">Select&hellip;</option>
+              <option>DVS / Progressive Safe System</option><option>FORS package</option>
+              <option>Cameras &amp; recorders</option><option>Tracking</option>
+              <option>Tachograph downloads &amp; analysis</option><option>TPMS</option>
+              <option>Something else</option>
+            </select></div>
+        </div>
+        <div><label for="f-msg">Anything else we should know?</label>{pre}</div>
+        <div class="hp" aria-hidden="true">
+          <label for="f-web">Leave this empty</label><input id="f-web" name="website" tabindex="-1" autocomplete="off">
+        </div>
+        <label class="consent"><input type="checkbox" id="f-ok" name="consent" required>
+          <span>I am happy for {e(SITE['name'])} to contact me about this enquiry.</span></label>
+        <button class="btn btn-primary" type="submit" style="justify-content:center">Send enquiry</button>
+        <p class="formnote" id="formnote">We use this only to answer your enquiry. No lists, no sharing.</p>
+      </form>
+      <div id="done" class="ok" hidden></div>
+    </div>
+  </div>
+</section>
+"""
+
+
+def footer() -> str:
+    cats = sorted({c for c, *_ in PRODUCTS})
+    cat_links = "".join(
+        f'<a href="{u("/products/" + slug(c) + "/")}">{e(c)}</a>' for c in cats[:5])
+    return f"""
+<footer>
+  <div class="wrap">
+    <div class="fgrid">
+      <div>
+        <img src="{e(SITE['logo'])}" alt="{e(SITE['name'])}" width="130" height="32" loading="lazy" style="margin-bottom:12px">
+        <p style="max-width:34ch">Fleet compliance, vehicle safety systems and telematics,
+          supplied and fitted across the UK.</p>
+      </div>
+      <div><h4>Compliance</h4>
+        <a href="/progressive-safe-system/">DVS &amp; PSS</a><a href="/fors/">FORS packages</a>
+        <a href="/tachograph/">Tachograph</a><a href="/faqs/">FAQs</a></div>
+      <div><h4>Products</h4>{cat_links}<a href="/products/">All products</a></div>
+      <div><h4>Contact</h4>
+        <a href="tel:{SITE['tel_link']}">{SITE['tel_display']}</a>
+        <a href="mailto:{SITE['email']}">{SITE['email']}</a>
+        <a href="https://wa.me/{SITE['whatsapp']}" rel="noopener">WhatsApp</a>
+        <a href="/contact/">Contact page</a></div>
+    </div>
+    <div class="legal">
+      <span>&copy; {date.today().year} {e(SITE['legal'])}</span><span>&middot;</span>
+      <span>Registered in England</span><span>&middot;</span>
+      <a href="{u('/sitemap.xml')}" style="display:inline">Sitemap</a>
+    </div>
+  </div>
+</footer>
+<script src="{u('/assets/site.js')}" defer></script>
+"""
+
+
+def write(path: str, title: str, desc: str, body: str, *, ld: list | None = None,
+          og_image: str | None = None, freq: str = "monthly") -> None:
+    doc = head(title, desc, path, ld, og_image) + header(path) + body + footer()
+    if BASE:
+        # One chokepoint for the subpath. Catching it here rather than at every
+        # href means a link added later cannot quietly miss the prefix and 404
+        # on GitHub Pages. Absolute URLs and anchors are left alone.
+        doc = re.sub(r'(href|src)="/(?!' + BASE.lstrip('/') + r'/)',
+                     lambda m: f'{m.group(1)}="{BASE}/', doc)
+    target = OUT / path.strip("/") / "index.html" if path != "/" else OUT / "index.html"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(doc, encoding="utf-8")
+    pages.append((path, freq))
+
+
+# ----------------------------------------------------------------------
+# Reusable blocks
+# ----------------------------------------------------------------------
+
+def product_card(cat: str, name: str, img: str) -> str:
+    return f"""<a class="card" href="{u("/products/" + slug(name) + "/")}">
+  <div class="ph"><img loading="lazy" decoding="async" width="300" height="300"
+    src="{MEDIA}{img}" alt="{e(name)}"></div>
+  <div class="meta"><span class="cat">{e(cat)}</span><h3>{e(name)}</h3>
+    <span class="go">View &amp; price &rarr;</span></div></a>"""
+
+
+def faq_block(items: list[tuple[str, str]]) -> tuple[str, dict]:
+    markup = "".join(
+        f'<details{" open" if i == 0 else ""}><summary>{e(q)}</summary>'
+        f'<div class="ans"><p>{e(a)}</p></div></details>'
+        for i, (q, a) in enumerate(items))
+    ld = {"@context": "https://schema.org", "@type": "FAQPage",
+          "mainEntity": [{"@type": "Question", "name": q,
+                          "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in items]}
+    return markup, ld
+
+
+ORG_LD = {
+    "@context": "https://schema.org", "@type": "Organization",
+    "name": SITE["legal"], "alternateName": SITE["name"], "url": SITE["origin"] + "/",
+    "logo": SITE["logo"], "email": SITE["email"], "telephone": "+" + SITE["tel_link"].lstrip("+"),
+    "areaServed": "GB",
+    "description": "Fleet compliance, vehicle safety systems and telematics, supplied and "
+                   "fitted across the UK.",
+}
+
+
+# ----------------------------------------------------------------------
+# Pages
+# ----------------------------------------------------------------------
+
+def build_home() -> None:
+    featured = "".join(product_card(c, n, i) for c, n, i, _ in PRODUCTS[25:29])
+    body = f"""<main id="main">
+<section class="hero"><div class="wrap">
+  <div class="hero-grid">
+    <div>
+      <p class="eyebrow">Fleet compliance &amp; vehicle safety</p>
+      <h1>Get your lorries legal for London, and keep them moving.</h1>
+      <p class="lede">Neatcom supplies and fits Progressive Safe System kits, DVS camera
+        packages, proximity sensors, tracking and tachograph services for UK fleets.
+        Survey, supply, installation and the paperwork, from one supplier.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#quote">Get a fitted quote</a>
+        <a class="btn btn-ghost" href="/progressive-safe-system/">Am I compliant?</a>
+      </div>
+      <div class="trustline">
+        <span><i class="tick">&#10003;</i> Nationwide mobile fitting</span>
+        <span><i class="tick">&#10003;</i> FORS Bronze, Silver &amp; Gold</span>
+        <span><i class="tick">&#10003;</i> 3,000+ vehicles supported</span>
+      </div>
+    </div>
+    <div class="checker" id="check">
+      <p class="eyebrow">30-second check</p>
+      <h3>What is your vehicle's DVS star rating?</h3>
+      <p class="sub" style="margin:6px 0 0">Applies to goods vehicles over 12 tonnes entering
+        Greater London.</p>
+      <div class="stars" role="group" aria-label="Select your DVS star rating">
+        {"".join(f'<button class="star" type="button" aria-pressed="false" data-stars="{n}">{n}&#9733;</button>' for n in range(6))}
+      </div>
+      <div class="verdict" id="verdict" role="status">Pick a rating. Don't know it? Send us the
+        registrations and we will check the fleet for you.</div>
+      <a class="btn btn-primary" href="#quote" style="margin-top:14px;width:100%;justify-content:center">
+        Book a compliance survey</a>
+    </div>
+  </div>
+  <div class="facts">
+    <div class="fact"><b>&pound;550</b><span>Penalty per day for a non-compliant HGV in London</span>
+      <small>TfL DVS penalty charge</small></div>
+    <div class="fact"><b>12t+</b><span>Gross vehicle weight the standard applies to</span>
+      <small>Greater London, 24 hours a day</small></div>
+    <div class="fact"><b>0&ndash;2&#9733;</b><span>Ratings that require a Progressive Safe System</span>
+      <small>3&#9733; and above need no modification</small></div>
+    <div class="fact"><b>{len(PRODUCTS)}</b><span>Cameras, recorders, sensors and kits</span>
+      <small>Supplied and fitted</small></div>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <div class="section-head"><p class="eyebrow">Start where you are</p>
+    <h2>Three ways fleet managers arrive here.</h2>
+    <p>Most people land with one of three problems. Pick the one that sounds like yours.</p></div>
+  <div class="paths">
+    <a class="path" href="/progressive-safe-system/"><span class="k">By regulation</span>
+      <h3>I need to meet DVS, FORS or CLOCS</h3>
+      <p>Star rating checks, Progressive Safe System kits, FORS packages, and the evidence
+         pack for your permit application.</p><span class="go">See what's required &rarr;</span></a>
+    <a class="path" href="/products/"><span class="k">By vehicle</span>
+      <h3>I run tippers, skips, HGVs or vans</h3>
+      <p>Camera counts, sensor positions and monitor sizes differ by body type. We spec the kit
+         against the vehicle rather than selling one bundle to everyone.</p>
+      <span class="go">Browse the hardware &rarr;</span></a>
+    <a class="path" href="/tachograph/"><span class="k">By problem</span>
+      <h3>I'm drowning in tachograph admin</h3>
+      <p>Remote download, infringement reporting and analysis, so cards and vehicle units are
+         pulled on time without anyone walking to the yard.</p>
+      <span class="go">See the tacho service &rarr;</span></a>
+  </div>
+</div></section>
+
+<section class="panel"><div class="wrap">
+  <div class="section-head"><p class="eyebrow">Compliance packages</p>
+    <h2>The kits most fleets start with.</h2>
+    <p>Specified against the standard, supplied and fitted, with the documentation your permit
+       application needs.</p></div>
+  <div class="grid">{featured}</div>
+  <p style="margin-top:22px"><a class="btn btn-ghost btn-sm" href="/products/">
+    See all {len(PRODUCTS)} products &rarr;</a></p>
+</div></section>
+
+<section><div class="wrap">
+  <div class="section-head"><p class="eyebrow">Proof</p>
+    <h2>What customers say, once we start asking them.</h2>
+    <p>Neatcom has no findable reviews online today and no published case studies. These slots
+       are built and waiting for real, named customers with fleet sizes and results.
+       Nothing here is invented.</p></div>
+  <div class="proof">
+    <div class="quote"><span class="slot">Case study slot 1</span>
+      <p>A DVS retrofit across a mixed tipper fleet. Vehicle count, turnaround, and the penalty
+         charges avoided.</p></div>
+    <div class="quote"><span class="slot">Case study slot 2</span>
+      <p>A camera rollout used to defend an insurance claim. What the footage showed and what
+         it saved.</p></div>
+    <div class="quote"><span class="slot">Case study slot 3</span>
+      <p>Tachograph analysis for an operator with a licence undertaking. Infringements before
+         and after.</p></div>
+  </div>
+</div></section>
+{quote_band()}
+</main>"""
+    write("/", "Neatcom | DVS, FORS & Fleet Safety Systems Fitted Nationwide",
+          "Progressive Safe System and DVS kits, vehicle cameras, tracking and tachograph "
+          "services for UK fleets. Surveyed, supplied and fitted nationwide.",
+          body, ld=[ORG_LD], freq="weekly")
+
+
+def build_service(path: str, title: str, h1: str, desc: str, eyebrow: str,
+                  intro: str, prose: str, image: tuple[str, str] | None,
+                  faqs: list[tuple[str, str]] | None = None,
+                  related: list[str] | None = None) -> None:
+    fig = ""
+    if image:
+        src, cap = image
+        fig = f"""<figure class="media"><img loading="lazy" decoding="async" width="760" height="475"
+          src="{MEDIA}{src}" alt="{e(cap)}"><figcaption>{e(cap)}</figcaption></figure>"""
+    faq_html, faq_ld = faq_block(faqs) if faqs else ("", None)
+    rel = ""
+    if related:
+        cards = "".join(product_card(c, n, i) for c, n, i, _ in PRODUCTS if n in related)
+        rel = f"""<section class="panel"><div class="wrap">
+          <div class="section-head"><h2>Equipment for this</h2></div>
+          <div class="grid">{cards}</div></div></section>"""
+    service_ld = {"@context": "https://schema.org", "@type": "Service", "name": h1,
+                  "serviceType": title, "provider": {"@type": "Organization", "name": SITE["legal"]},
+                  "areaServed": "GB", "description": desc}
+    body = f"""<main id="main">
+{crumbs([("/", "Home"), (path, h1)])}
+<section class="page-head"><div class="wrap">
+  <p class="eyebrow">{eyebrow}</p><h1>{h1}</h1>
+  <p class="lede" style="margin-top:14px">{intro}</p>
+  <div class="cta-row"><a class="btn btn-primary" href="#quote">Get a fitted quote</a>
+    <a class="btn btn-ghost" href="tel:{SITE['tel_link']}">Call {SITE['tel_display']}</a></div>
+</div></section>
+<section style="padding-top:28px"><div class="wrap two">
+  <div class="prose">{prose}</div><div>{fig}</div>
+</div></section>
+{rel}
+{f'<section class="panel"><div class="wrap narrow"><div class="section-head"><h2>Questions</h2></div>{faq_html}</div></section>' if faq_html else ''}
+{quote_band()}
+</main>"""
+    write(path, title, desc, body,
+          ld=[service_ld] + ([faq_ld] if faq_ld else []))
+
+
+def build_products() -> None:
+    cats = sorted({c for c, *_ in PRODUCTS})
+    nav = ('<div class="catnav"><a href="/products/" aria-current="page">All</a>'
+           + "".join(f'<a href="/products/{slug(c)}/">{e(c)}</a>' for c in cats) + "</div>")
+    cards = "".join(product_card(c, n, i) for c, n, i, _ in PRODUCTS)
+    ld = {"@context": "https://schema.org", "@type": "ItemList",
+          "itemListElement": [
+              {"@type": "ListItem", "position": i + 1, "url": f"{SITE['origin']}/products/{slug(n)}/",
+               "name": n} for i, (_, n, _, _) in enumerate(PRODUCTS)]}
+    body = f"""<main id="main">
+{crumbs([("/", "Home"), ("/products/", "Products")])}
+<section class="page-head"><div class="wrap">
+  <p class="eyebrow">Hardware</p><h1>Everything we supply and fit.</h1>
+  <p class="lede" style="margin-top:14px">Cameras, recorders, monitors, trackers, alarms and
+    complete compliance packages. Price depends on vehicle type and quantity, so each one is
+    quoted fitted rather than listed.</p>
+</div></section>
+<section style="padding-top:26px"><div class="wrap">{nav}<div class="grid">{cards}</div>
+  <p class="sub" style="margin-top:20px">{len(PRODUCTS)} products. Every one supplied and
+    fitted, nationwide.</p></div></section>
+{quote_band()}
+</main>"""
+    write("/products/", f"Products | {len(PRODUCTS)} Fleet Safety & Telematics Products | Neatcom",
+          "Vehicle cameras, video recorders, monitors, trackers, warning alarms and DVS and "
+          "FORS compliance packages, supplied and fitted across the UK.", body, ld=[ld],
+          freq="weekly")
+
+    # one page per category
+    for c in cats:
+        rows = [p for p in PRODUCTS if p[0] == c]
+        cnav = ('<div class="catnav"><a href="/products/">All</a>'
+                + "".join(f'<a href="/products/{slug(x)}/"'
+                          f'{" aria-current=\"page\"" if x == c else ""}>{e(x)}</a>' for x in cats)
+                + "</div>")
+        blurb = CATEGORY_BLURB.get(c, "")
+        cards = "".join(product_card(a, n, i) for a, n, i, _ in rows)
+        cld = {"@context": "https://schema.org", "@type": "ItemList",
+               "itemListElement": [{"@type": "ListItem", "position": i + 1,
+                                    "url": f"{SITE['origin']}/products/{slug(n)}/", "name": n}
+                                   for i, (_, n, _, _) in enumerate(rows)]}
+        body = f"""<main id="main">
+{crumbs([("/", "Home"), ("/products/", "Products"), (f"/products/{slug(c)}/", c)])}
+<section class="page-head"><div class="wrap">
+  <p class="eyebrow">Products</p><h1>{e(c)}</h1>
+  <p class="lede" style="margin-top:14px">{e(blurb)}</p></div></section>
+<section style="padding-top:26px"><div class="wrap">{cnav}<div class="grid">{cards}</div>
+  <p class="sub" style="margin-top:20px">{len(rows)} product{"s" if len(rows) != 1 else ""} in
+    this category.</p></div></section>
+{quote_band()}
+</main>"""
+        write(f"/products/{slug(c)}/", f"{c} | Neatcom",
+              blurb or f"{c} supplied and fitted by Neatcom across the UK.", body, ld=[cld])
+
+    # one page per product
+    for cat, name, img, line in PRODUCTS:
+        others = [p for p in PRODUCTS if p[0] == cat and p[1] != name][:4]
+        rel = "".join(product_card(a, n, i) for a, n, i, _ in others)
+        pld = {"@context": "https://schema.org", "@type": "Product", "name": name,
+               "image": MEDIA + img, "description": line, "category": cat,
+               "brand": {"@type": "Brand", "name": SITE["name"]},
+               "offers": {"@type": "Offer", "priceCurrency": "GBP",
+                          "availability": "https://schema.org/InStock",
+                          "itemCondition": "https://schema.org/NewCondition",
+                          "url": f"{SITE['origin']}/products/{slug(name)}/",
+                          "seller": {"@type": "Organization", "name": SITE["legal"]}}}
+        body = f"""<main id="main">
+{crumbs([("/", "Home"), ("/products/", "Products"),
+         (f"/products/{slug(cat)}/", cat), (f"/products/{slug(name)}/", name)])}
+<section class="page-head"><div class="wrap product-top">
+  <div class="product-img"><img src="{MEDIA}{img}" alt="{e(name)}" width="520" height="520"
+    fetchpriority="high" decoding="async"></div>
+  <div>
+    <p class="eyebrow">{e(cat)}</p><h1 style="font-size:clamp(1.7rem,3.4vw,2.5rem)">{e(name)}</h1>
+    <p class="lede" style="margin-top:14px">{e(line)}</p>
+    <table class="spec">
+      <tr><th scope="row">Category</th><td><a href="/products/{slug(cat)}/">{e(cat)}</a></td></tr>
+      <tr><th scope="row">Supplied</th><td>New, with warranty</td></tr>
+      <tr><th scope="row">Installation</th><td>Fitted at your premises, nationwide</td></tr>
+      <tr><th scope="row">Price</th><td>Quoted fitted &mdash; depends on vehicle and quantity</td></tr>
+    </table>
+    <div class="cta-row"><a class="btn btn-primary" href="#quote">Ask for a price</a>
+      <a class="btn btn-ghost" href="tel:{SITE['tel_link']}">Call {SITE['tel_display']}</a></div>
+  </div>
+</div></section>
+{f'<section class="panel"><div class="wrap"><div class="section-head"><h2>Others in {e(cat)}</h2></div><div class="grid">{rel}</div></div></section>' if rel else ''}
+{quote_band(f"Please quote for: {name}")}
+</main>"""
+        write(f"/products/{slug(name)}/", f"{name} | {cat} | Neatcom",
+              line, body, ld=[pld], og_image=MEDIA + img)
+
+
+def build_rest() -> None:
+    faq_html, faq_ld = faq_block(FAQS)
+    write("/faqs/", "Fleet Compliance FAQs | DVS, FORS & Tachograph | Neatcom",
+          "Answers to the questions UK operators ask about the Direct Vision Standard, "
+          "Progressive Safe System, FORS and tachograph downloads.",
+          f"""<main id="main">{crumbs([("/", "Home"), ("/faqs/", "FAQs")])}
+<section class="page-head"><div class="wrap narrow">
+  <p class="eyebrow">Questions</p><h1>The things operators ask us first.</h1>
+  <p class="lede" style="margin-top:14px">If yours is not here, ring us. The number goes to
+     someone who knows the regulations.</p></div></section>
+<section style="padding-top:20px"><div class="wrap narrow">{faq_html}</div></section>
+{quote_band()}</main>""", ld=[faq_ld])
+
+    write("/contact/", "Contact Neatcom | Fleet Safety & Compliance",
+          "Call 024 7672 6618, message us on WhatsApp or send an enquiry. Nationwide mobile "
+          "installation for DVS, FORS, cameras, tracking and tachograph.",
+          f"""<main id="main">{crumbs([("/", "Home"), ("/contact/", "Contact")])}
+<section class="page-head"><div class="wrap">
+  <p class="eyebrow">Contact</p><h1>Talk to someone who knows the regulations.</h1>
+  <p class="lede" style="margin-top:14px">Survey, supply, fitting and the evidence pack for
+     your permit application. Tell us what you run and we will tell you what it needs.</p>
+</div></section>{quote_band()}</main>""", ld=[ORG_LD])
+
+    write("/about/", "About Neatcom | Fleet Safety & Telematics",
+          "Neatcom Communications Ltd supplies and fits vehicle safety, compliance and "
+          "telematics equipment for fleets across the UK.",
+          f"""<main id="main">{crumbs([("/", "Home"), ("/about/", "About")])}
+<section class="page-head"><div class="wrap narrow">
+  <p class="eyebrow">About</p><h1>Equipment, fitting and the paperwork, from one supplier.</h1>
+</div></section>
+<section style="padding-top:20px"><div class="wrap narrow prose">
+  <p>Neatcom supplies and installs the safety and telematics equipment UK fleets need to stay
+     legal and keep working: Direct Vision Standard and Progressive Safe System kits, FORS
+     packages, cameras and recorders, proximity sensors, tracking units, tyre pressure
+     monitoring and tachograph services.</p>
+  <p>The work is done at your premises by mobile fitters, so vehicles are off the road for a
+     day rather than a week, and the installation documentation comes in the format a permit
+     application expects.</p>
+  <h2>How we work</h2>
+  <ul>
+    <li><strong>Survey first.</strong> Camera counts and sensor positions differ by body type.
+        We specify against the vehicle rather than selling one bundle to everyone.</li>
+    <li><strong>Fitted price, not a list price.</strong> A quote covers the equipment, the
+        installation and the evidence pack.</li>
+    <li><strong>Nationwide.</strong> Mobile installation across the UK, worked around your
+        shift pattern where we can.</li>
+  </ul>
+</div></section>{quote_band()}</main>""", ld=[ORG_LD])
+
+    # Not written through write(): it is a single file at the root rather than
+    # a directory, and it is not in the sitemap. It still needs the subpath
+    # prefix applied, so it borrows the same rewrite.
+    not_found = (
+        head("Page not found | Neatcom", "That page does not exist.", "/404.html")
+        + header("/404.html")
+        + f"""<main id="main"><section class="page-head"><div class="wrap narrow">
+        <p class="eyebrow">404</p><h1>That page has moved or never existed.</h1>
+        <p class="lede" style="margin-top:14px">Try the products, the DVS guide, or ring us.</p>
+        <div class="cta-row"><a class="btn btn-primary" href="{u('/products/')}">All products</a>
+        <a class="btn btn-ghost" href="{u('/')}">Home</a></div></div></section></main>"""
+        + footer())
+    if BASE:
+        not_found = re.sub(r'(href|src)="/(?!' + BASE.lstrip('/') + r'/)',
+                           lambda m: f'{m.group(1)}="{BASE}/', not_found)
+    (OUT / "404.html").write_text(not_found, encoding="utf-8")
+
+
+def build_assets() -> None:
+    shutil.copytree(ASSETS, OUT / "assets", dirs_exist_ok=True)
+    (OUT / "assets" / "site.js").write_text(SITE_JS, encoding="utf-8")
+
+
+def build_meta() -> None:
+    urls = "".join(
+        f"<url><loc>{SITE['origin']}{p}</loc><lastmod>{TODAY}</lastmod>"
+        f"<changefreq>{f}</changefreq>"
+        f"<priority>{'1.0' if p == '/' else '0.8' if p.count('/') <= 2 else '0.6'}</priority></url>"
+        for p, f in pages)
+    (OUT / "sitemap.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        + urls + "</urlset>\n", encoding="utf-8")
+    # One sitemap, not the three conflicting ones the review found.
+    (OUT / "robots.txt").write_text(
+        f"User-agent: *\nAllow: /\n\nSitemap: {SITE['origin']}/sitemap.xml\n", encoding="utf-8")
+
+
+SITE_JS = """/* The only script on the site. Everything above it is already HTML. */
+(function(){
+  /* Theme, remembered. Wrapped because a private window throws on access. */
+  try{ var t = localStorage.getItem('nc-theme'); if(t) document.documentElement.dataset.theme = t; }catch(e){}
+  var themer = document.getElementById('themer');
+  if (themer) themer.addEventListener('click', function(){
+    var dark = document.documentElement.dataset.theme === 'dark'
+      || (!document.documentElement.dataset.theme
+          && matchMedia('(prefers-color-scheme: dark)').matches);
+    var next = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try{ localStorage.setItem('nc-theme', next); }catch(e){}
+  });
+
+  /* The star-rating check: the first question an operator has, answered
+     before they have to ring anyone. */
+  var verdict = document.getElementById('verdict');
+  Array.prototype.forEach.call(document.querySelectorAll('.star'), function(btn){
+    btn.addEventListener('click', function(){
+      Array.prototype.forEach.call(document.querySelectorAll('.star'), function(b){
+        b.setAttribute('aria-pressed', String(b === btn)); });
+      var n = Number(btn.dataset.stars);
+      if (n <= 2){
+        verdict.dataset.state = 'fail';
+        verdict.innerHTML = '<strong>' + n + ' star \\u2014 a Progressive Safe System is required.</strong> '
+          + 'The vehicle cannot enter Greater London without one, and the penalty is \\u00a3550 per '
+          + 'vehicle per day. We can survey, fit and supply the permit evidence.';
+      } else {
+        verdict.dataset.state = 'pass';
+        verdict.innerHTML = '<strong>' + n + ' star \\u2014 no modification needed.</strong> '
+          + 'Vehicles rated three stars and above meet the standard as built. Worth re-checking '
+          + 'if the vehicle or its bodywork changes.';
+      }
+    });
+  });
+
+  /* Leads. Set LEAD_ENDPOINT in content.py to a URL that accepts a JSON
+     POST and every enquiry lands there. Until it is set the form says so
+     rather than pretending to have sent something. */
+  var LEAD_ENDPOINT = "__LEAD_ENDPOINT__";
+  var form = document.getElementById('leadform');
+  var done = document.getElementById('done');
+  var note = document.getElementById('formnote');
+  if (form) form.addEventListener('submit', function(ev){
+    ev.preventDefault();
+    /* A bot fills every field it can see, including the hidden one. */
+    if (form.querySelector('[name=website]').value) { return; }
+    var missing = Array.prototype.filter.call(form.querySelectorAll('[required]'), function(f){
+      return f.type === 'checkbox' ? !f.checked : !f.value.trim(); });
+    if (missing.length){
+      missing[0].focus();
+      note.textContent = 'Please fill in the starred fields and tick the box so we can reply.';
+      return;
+    }
+    var payload = {};
+    new FormData(form).forEach(function(v, k){ payload[k] = v; });
+    delete payload.website;
+    payload.page = location.pathname;
+    payload.sent_at = new Date().toISOString();
+    var first = (payload.name || '').split(' ')[0];
+
+    function thanks(extra){
+      form.hidden = true; done.hidden = false;
+      done.innerHTML = '<strong>Thanks ' + first.replace(/[<>&]/g,'') + '.</strong><br>' + extra;
+    }
+    if (!LEAD_ENDPOINT){
+      thanks('This build has no destination wired up yet, so nothing has left the page. '
+           + 'Set the lead endpoint and this same form delivers into your inbox or CRM.');
+      return;
+    }
+    fetch(LEAD_ENDPOINT, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(payload)}).then(function(r){
+        if (!r.ok) throw new Error(r.status);
+        thanks('Your enquiry is with us and we will come back the same working day.');
+      }).catch(function(){
+        note.textContent = 'That did not send. Please ring 024 7672 6618 and we will pick it up.';
+      });
+  });
+})();
+"""
+
+
+def main() -> None:
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    OUT.mkdir(parents=True)
+
+    build_home()
+
+    build_service(
+        "/progressive-safe-system/",
+        "Progressive Safe System & DVS Compliance | London HGV | Neatcom",
+        "Progressive Safe System and the Direct Vision Standard",
+        "What the Direct Vision Standard requires, which vehicles need a Progressive Safe "
+        "System, and how to get a London HGV permit. Kits supplied and fitted nationwide.",
+        "Direct Vision Standard",
+        "The Direct Vision Standard rates how much a driver can see directly from the cab. "
+        "Goods vehicles over 12 tonnes rated zero, one or two stars need a Progressive Safe "
+        "System fitted before they can enter Greater London.",
+        """<h2>Who it applies to</h2>
+        <p>Every goods vehicle over 12 tonnes gross vehicle weight entering or operating in
+        Greater London, at any hour, every day of the year. Vehicles rated three stars and
+        above meet the standard as built and need no modification.</p>
+        <h2>Getting compliant, in three steps</h2>
+        <div class="steps">
+          <div class="step"><i></i><div><h4>Check the star rating</h4>
+            <p>Look it up by registration through TfL, or send us the fleet list and we will
+               check it for you.</p></div></div>
+          <div class="step"><i></i><div><h4>Fit the Progressive Safe System</h4>
+            <p>Camera monitoring for the nearside blind spot, a moving-off information system,
+               blind spot sensors with an in-cab warning, side under-run protection where it
+               can be fitted, and external warning signage.</p></div></div>
+          <div class="step"><i></i><div><h4>Apply for the permit</h4>
+            <p>The application needs photographic evidence of the fitted equipment. We supply
+               the installation documentation in the format TfL expects.</p></div></div>
+        </div>
+        <h2>What the kit consists of</h2>
+        <div class="kit">
+          <div><i class="tick">&#10003;</i> Nearside &amp; front cameras</div>
+          <div><i class="tick">&#10003;</i> In-cab monitor</div>
+          <div><i class="tick">&#10003;</i> Blind spot sensors</div>
+          <div><i class="tick">&#10003;</i> Moving-off information system</div>
+          <div><i class="tick">&#10003;</i> Audible left-turn alarm</div>
+          <div><i class="tick">&#10003;</i> Warning signage &amp; markings</div>
+        </div>
+        <h2>What it costs to get wrong</h2>
+        <p>A non-compliant heavy goods vehicle attracts a &pound;550 penalty charge per day,
+        levied per vehicle. For a fleet running into London daily, that is the cost of the
+        equipment several times over inside a month.</p>""",
+        ("2024/05/DVS-KIT.png",
+         "The Direct Vision Standard compliance package, supplied and fitted"),
+        faqs=FAQS[:6],
+        related=["Direct Vision Standard Compliance Package", "NC-LTA Left Turn Alarm",
+                 "NC906-180 Rugged Side Camera", "NC-MVR 4CH HDD-GPS-4G-Hybrid"])
+
+    build_service(
+        "/tachograph/", "Tachograph Downloads & Analysis | Remote Tacho | Neatcom",
+        "Tacho Solution: downloads and analysis without the walk to the yard",
+        "Remote tachograph download for driver cards and vehicle units, with infringement "
+        "reporting, missing mileage and working time analysis for UK operators.",
+        "Tachograph",
+        "Driver cards must be downloaded at least every 28 days and vehicle units every 90. "
+        "Miss one and the record has a hole in it that a DVSA examiner will find.",
+        """<h2>What the service does</h2>
+        <div class="kit one">
+          <div><i class="tick">&#10003;</i> <span><strong>Remote download</strong> of driver cards
+            and vehicle units, on schedule, over the vehicle's own connection</span></div>
+          <div><i class="tick">&#10003;</i> <span><strong>Infringement reports</strong> per driver,
+            ready for the weekly debrief and signature</span></div>
+          <div><i class="tick">&#10003;</i> <span><strong>Missing mileage</strong> flagged where a
+            vehicle moved with no card in</span></div>
+          <div><i class="tick">&#10003;</i> <span><strong>Working time</strong> tracked against the
+            reference period</span></div>
+          <div><i class="tick">&#10003;</i> <span><strong>Archive</strong> kept for the full
+            retention period and exportable on request</span></div>
+        </div>
+        <h2>Why remote matters</h2>
+        <p>Manual downloads depend on somebody walking to a vehicle with a key before a deadline.
+        Vehicles on long runs miss their window, and the gap only surfaces at an audit. Remote
+        download removes the person from the loop entirely.</p>
+        <h2>What an examiner looks for</h2>
+        <p>Complete records, downloads inside the legal intervals, infringements identified and
+        debriefed with the driver, and an explanation for any distance the vehicle covered
+        without a card. The service produces all four as a matter of routine.</p>""",
+        ("2024/05/4.png", "NTB641 professional tacho tracker, the unit behind remote download"),
+        faqs=[FAQS[6], FAQS[7], FAQS[8]],
+        related=["NTB641 Professional Tacho Tracker", "NTB120 Advanced ID Tracker"])
+
+    build_service(
+        "/fors/", "FORS Bronze, Silver & Gold Vehicle Safety Packages | Neatcom",
+        "FORS vehicle safety packages",
+        "Equipment packages specified against FORS Bronze, Silver and Gold vehicle safety "
+        "requirements, supplied and fitted across the UK.",
+        "FORS",
+        "The Fleet Operator Recognition Scheme sets vehicle safety requirements that rise with "
+        "each accreditation level. We supply and fit equipment packages specified against them.",
+        """<h2>Choosing a level</h2>
+        <p>Bronze covers the baseline vehicle safety equipment. Silver adds requirements around
+        vulnerable road user protection. Gold expects the lot, consistently, across the fleet.
+        Many contracts in construction and local authority work name a level outright.</p>
+        <h2>What we do</h2>
+        <ul>
+          <li>Specify the package against the level you are going for and the vehicles you run.</li>
+          <li>Supply and fit at your premises, nationwide.</li>
+          <li>Provide the installation documentation your audit will ask for.</li>
+        </ul>
+        <p>Where a vehicle also needs to enter Greater London, the FORS package and the
+        Progressive Safe System overlap heavily. It is usually cheaper to do both in one visit
+        than to fit twice.</p>""",
+        ("2024/05/gold.png", "Gold FORS vehicle safety package"),
+        related=["Gold FORS Vehicle Safety Package", "Silver FORS Vehicle Safety Package",
+                 "Bronze FORS Vehicle Safety Package"])
+
+    build_service(
+        "/fleet-tracking/", "Fleet Tracking & Vehicle Telematics | Neatcom",
+        "Fleet tracking and telematics",
+        "Hard-wired, plug-in and waterproof vehicle trackers with live location, driver "
+        "identification and journey history, supplied and fitted across the UK.",
+        "Tracking",
+        "Live location, journey history and driver behaviour, on units chosen to suit the "
+        "vehicle rather than one tracker sold for everything.",
+        """<h2>Choosing a unit</h2>
+        <ul>
+          <li><strong>Plug-in OBD</strong> for vans and cars, fitted in minutes with no wiring.</li>
+          <li><strong>Hard-wired</strong> where the install needs to be permanent and discreet,
+              with ignition sensing.</li>
+          <li><strong>Waterproof</strong> for trailers, plant and anything mounted outside a cab.</li>
+          <li><strong>Driver ID</strong> where journeys need attributing to a person as well as
+              a vehicle.</li>
+        </ul>
+        <h2>What it is used for</h2>
+        <p>Proving a delivery happened, finding a stolen vehicle, settling a disputed timesheet,
+        and keeping an eye on how vehicles are actually driven. Where a tacho tracker is fitted,
+        the same unit handles remote tachograph download.</p>""",
+        ("2024/05/1.png", "NTB920 compact three-wire tracker"),
+        related=["NTB003 OBD Advanced Plug-in Tracker", "NTB920 Compact 3-Wire Tracker",
+                 "NTB204 Waterproof Special Tracker", "NTB120 Advanced ID Tracker"])
+
+    build_service(
+        "/tpms/", "Tyre Pressure Monitoring Systems (TPMS) for Fleets | Neatcom",
+        "Tyre pressure monitoring",
+        "Tyre pressure monitoring systems for commercial fleets: in-cab warning of pressure "
+        "and temperature faults before they become a blowout or a roadside delay.",
+        "TPMS",
+        "A slow puncture on an HGV is a fuel cost, a tyre cost and eventually a blowout. "
+        "Tyre pressure monitoring tells the driver before any of those happen.",
+        """<h2>Why fleets fit it</h2>
+        <ul>
+          <li><strong>Fuel.</strong> Under-inflated tyres cost fuel on every mile.</li>
+          <li><strong>Tyre life.</strong> Running soft wears a casing out early and ends the
+              chance of a retread.</li>
+          <li><strong>Roadside time.</strong> A blowout on a motorway is hours lost and a
+              recovery bill.</li>
+          <li><strong>Safety.</strong> Pressure and temperature warnings reach the driver while
+              there is still time to act.</li>
+        </ul>
+        <h2>How it works</h2>
+        <p>Sensors read pressure and temperature at each wheel and report to an in-cab display.
+        A fault raises a warning immediately rather than waiting for a walkaround check. Systems
+        are specified by axle count and wheel configuration, including trailers.</p>""",
+        None)
+
+    build_products()
+    build_rest()
+    build_assets()
+    # Fold the endpoint into the one script, after it has been copied.
+    js = OUT / "assets" / "site.js"
+    js.write_text(js.read_text(encoding="utf-8")
+                  .replace("__LEAD_ENDPOINT__", SITE["lead_endpoint"]), encoding="utf-8")
+    build_meta()
+
+    total = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file())
+    print(f"{len(pages)} pages written to {OUT}")
+    print(f"total weight on disk: {total / 1024:.0f} kB (every page, every asset)")
+
+
+if __name__ == "__main__":
+    main()
