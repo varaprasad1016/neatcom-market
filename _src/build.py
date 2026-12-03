@@ -27,6 +27,7 @@ from content import (ADAS_EVENTS, CATEGORY_BLURB, DMS_EVENTS, FAQS, MEDIA, NAV,
 
 OUT = Path(__file__).parent / "dist"
 ASSETS = Path(__file__).parent / "assets"
+SCENE = Path(__file__).parent / "scene3d"
 TODAY = date.today().isoformat()
 
 pages: list[tuple[str, str]] = []        # (url path, change frequency) for the sitemap
@@ -88,6 +89,7 @@ def head(title: str, desc: str, path: str, extra_ld: list | None = None,
 <meta property="og:image" content="{e(og_image or SITE['logo'])}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#1d2733">
+<link rel="icon" href="{e(SITE['logo'])}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://www.neatcom.co.uk">
@@ -264,6 +266,29 @@ def product_card(cat: str, name: str, img: str) -> str:
     <span class="go">View &amp; price &rarr;</span></div></a>"""
 
 
+def scene_embed(poster: str, alt: str, query: str, heading: str, blurb: str,
+                label: str = "Open the 3D view") -> str:
+    """The interactive vehicle, behind a poster frame.
+
+    The scene is a real WebGL page under /blind-spot/, which means three.js:
+    1.4 MB that would otherwise land on every visitor who never clicks it.
+    So the page ships a 50 KB still and swaps in the iframe on click. Without
+    JavaScript, and for a crawler, the still stays and the link below it goes
+    to the same scene as a page of its own. Nothing is hidden from either.
+    """
+    return f"""<section class="panel"><div class="wrap">
+  <div class="section-head"><p class="eyebrow">See it, rather than read it</p>
+    <h2>{e(heading)}</h2><p>{e(blurb)}</p></div>
+  <figure class="scene" data-src="{e(u('/blind-spot/') + '?' + query)}">
+    <img src="{u('/assets/' + poster)}" alt="{e(alt)}" width="1600" height="900"
+         loading="lazy" decoding="async">
+    <button type="button" class="scene-go">{e(label)}</button>
+  </figure>
+  <p class="scene-fallback"><a href="{u('/blind-spot/')}">Open the vehicle on its own page
+    &rarr;</a> Drag to turn it, and switch each camera on to see what it covers.</p>
+</div></section>"""
+
+
 def faq_block(items: list[tuple[str, str]]) -> tuple[str, dict]:
     markup = "".join(
         f'<details{" open" if i == 0 else ""}><summary>{e(q)}</summary>'
@@ -368,6 +393,16 @@ def build_home() -> None:
     See all {len(PRODUCTS)} products &rarr;</a></p>
 </div></section>
 
+{scene_embed(
+    "blind-spot-poster.jpg",
+    "A cyclist at the kerb alongside the cab of a rigid lorry, standing in the red "
+    "wedge a seated driver cannot see",
+    "view=corner",
+    "The red wedge is the reason any of this exists.",
+    "That is the nearside blind spot on a 26 tonne rigid, with a cyclist standing in it. "
+    "Turn the nearside camera on and watch it disappear.",
+    "Show me the blind spot")}
+
 <section><div class="wrap">
   <div class="section-head"><p class="eyebrow">Proof</p>
     <h2>What customers say, once we start asking them.</h2>
@@ -397,7 +432,7 @@ def build_home() -> None:
 def build_service(path: str, title: str, h1: str, desc: str, eyebrow: str,
                   intro: str, prose: str, image: tuple[str, str] | None,
                   faqs: list[tuple[str, str]] | None = None,
-                  related: list[str] | None = None) -> None:
+                  related: list[str] | None = None, embed: str = "") -> None:
     fig = ""
     if image:
         src, cap = image
@@ -424,6 +459,7 @@ def build_service(path: str, title: str, h1: str, desc: str, eyebrow: str,
 <section style="padding-top:28px"><div class="wrap two">
   <div class="prose">{prose}</div><div>{fig}</div>
 </div></section>
+{embed}
 {rel}
 {f'<section class="panel"><div class="wrap narrow"><div class="section-head"><h2>Questions</h2></div>{faq_html}</div></section>' if faq_html else ''}
 {quote_band()}
@@ -594,6 +630,22 @@ def build_assets() -> None:
     shutil.copytree(ASSETS, OUT / "assets", dirs_exist_ok=True)
     (OUT / "assets" / "site.js").write_text(SITE_JS, encoding="utf-8")
 
+    # The 3D vehicle, copied as-is. It is a self-contained ES-module page with
+    # three.js vendored beside it, so the generator has nothing to template
+    # here: leaving it alone is the point. vendor.py is the tool that fetched
+    # the library and does not ship.
+    #
+    # The library is not in version control — it is 1.4 MB of somebody else's
+    # code, pinned and refetchable — so say so plainly rather than publishing
+    # a page whose imports 404.
+    if not (SCENE / "vendor" / "build" / "three.module.js").exists():
+        raise SystemExit(
+            "scene3d/vendor is missing. Run `python scene3d/vendor.py` once to\n"
+            "fetch the pinned three.js files, then build again.")
+    shutil.copytree(SCENE, OUT / "blind-spot", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("vendor.py", "node_modules", "*.md"))
+    pages.append(("/blind-spot/", "yearly"))
+
 
 def build_meta() -> None:
     urls = "".join(
@@ -643,6 +695,24 @@ SITE_JS = """/* The only script on the site. Everything above it is already HTML
           + 'Vehicles rated three stars and above meet the standard as built. Worth re-checking '
           + 'if the vehicle or its bodywork changes.';
       }
+    });
+  });
+
+  /* The 3D vehicle. The poster is already on screen; pressing the button
+     swaps in the real scene. Nothing loads before that, and a visitor who
+     never presses it never downloads three.js. */
+  Array.prototype.forEach.call(document.querySelectorAll('.scene'), function(fig){
+    var go = fig.querySelector('.scene-go');
+    if (!go) return;
+    go.addEventListener('click', function(){
+      var f = document.createElement('iframe');
+      f.src = fig.dataset.src;
+      f.title = 'Interactive 3D vehicle showing camera coverage';
+      f.loading = 'lazy';
+      f.allow = 'fullscreen';
+      fig.dataset.live = '1';
+      fig.replaceChildren(f);
+      f.focus();
     });
   });
 
@@ -734,7 +804,15 @@ def main() -> None:
         which is a different conversation from one managing it on paper.</p>""",
         ("2024/06/13.png", "Four-channel recorder with GPS and 4G, the box the detection runs on"),
         related=["NC-MVR 4CH HDD-GPS-4G-Hybrid", "NC-MVR 8CH-GPS-4G-Hybrid",
-                 "NC09 Front Compact Camera", "NC8IRA Metal Dome Audio Camera"])
+                 "NC09 Front Compact Camera", "NC8IRA Metal Dome Audio Camera"],
+        embed=scene_embed(
+            "coverage-poster.jpg",
+            "Overhead view of a rigid lorry with the coverage of its five cameras drawn on "
+            "the road: front, nearside, offside, rear and the driver-facing camera",
+            "view=plan&show=all",
+            "Five cameras, and the road each one actually covers.",
+            "Turn them on one at a time. The cones are drawn from the real mounting points "
+            "on a 26 tonne rigid, so the overlaps and the gaps are the ones you would get."))
 
     build_service(
         "/driver-monitoring/", "Driver Monitoring Systems (DMS) for Fleets | Neatcom",

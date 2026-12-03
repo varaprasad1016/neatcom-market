@@ -34,6 +34,24 @@
     });
   });
 
+  /* The 3D vehicle. The poster is already on screen; pressing the button
+     swaps in the real scene. Nothing loads before that, and a visitor who
+     never presses it never downloads three.js. */
+  Array.prototype.forEach.call(document.querySelectorAll('.scene'), function(fig){
+    var go = fig.querySelector('.scene-go');
+    if (!go) return;
+    go.addEventListener('click', function(){
+      var f = document.createElement('iframe');
+      f.src = fig.dataset.src;
+      f.title = 'Interactive 3D vehicle showing camera coverage';
+      f.loading = 'lazy';
+      f.allow = 'fullscreen';
+      fig.dataset.live = '1';
+      fig.replaceChildren(f);
+      f.focus();
+    });
+  });
+
   /* Leads. Set LEAD_ENDPOINT in content.py to a URL that accepts a JSON
      POST and every enquiry lands there. Until it is set the form says so
      rather than pretending to have sent something. */

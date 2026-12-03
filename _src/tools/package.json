@@ -1,0 +1,6 @@
+{
+  "name": "neatcom-site-tools",
+  "private": true,
+  "description": "Build-time only: shoots the scene3d poster frames. Not part of the site.",
+  "dependencies": { "playwright-core": "1.65.2" }
+}

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="https://www.neatcom.co.uk/wp-content/uploads/2024/05/logo_80a7841119aa47abe7f20ea25b1555eb_1x-1.png">
+  <title>What the cameras see · Neatcom</title>
+  <meta name="description" content="An interactive 26 tonne rigid showing where each camera mounts, what it covers, and the nearside blind spot a driver cannot see from the seat.">
+  <!-- three 0.169.0, vendored by vendor.py: 17 files, no third-party CDN on a customer's
+       first visit and nothing outside our control in the critical path. -->
+  <script type="importmap">
+    { "imports": {
+        "three": "./vendor/build/three.module.js",
+        "three/addons/": "./vendor/examples/jsm/"
+    } }
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #f2f5f8;
+      --muted: rgba(242, 245, 248, .64);
+      --panel: rgba(13, 17, 22, .62);
+      --line: rgba(255, 255, 255, .1);
+      --brand: #35a0e0;
+      --font: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #0b0d10; overflow: hidden; font-family: var(--font); }
+    canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+    canvas#gl:focus-visible { outline: 2px solid var(--brand); outline-offset: -4px; }
+
+    /* The sky runs from near-white at noon to near-black at night, so white
+       type over it cannot rely on the sky. A scrim fixes the contrast once,
+       for every light preset, instead of per-preset text colours. */
+    .scrim {
+      position: fixed; inset: 0 0 auto 0; height: 46vh; pointer-events: none;
+      background: linear-gradient(180deg, rgba(6, 9, 13, .62) 0%, rgba(6, 9, 13, .34) 38%, transparent 100%);
+    }
+    .title {
+      position: fixed; left: clamp(16px, 3.5vw, 44px); top: clamp(16px, 3.5vw, 40px);
+      max-width: 30ch; color: var(--ink); pointer-events: none;
+    }
+    .title a.back {
+      display: inline-block; margin-bottom: 10px; pointer-events: auto;
+      font: 600 12px/1 var(--font); letter-spacing: .06em; text-transform: uppercase;
+      color: rgba(242, 245, 248, .72); text-decoration: none;
+    }
+    .title a.back:hover { color: var(--ink); }
+    .title a.back:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+    .title h1 { margin: 0; font: 650 clamp(22px, 2.6vw, 34px)/1.12 var(--font); letter-spacing: -.012em; text-wrap: balance; }
+    .title p { margin: 10px 0 0; font: 400 14px/1.55 var(--font); color: rgba(242, 245, 248, .82); max-width: 38ch; }
+
+    .panel {
+      position: fixed; left: clamp(16px, 3.5vw, 44px); bottom: max(20px, env(safe-area-inset-bottom));
+      width: min(340px, calc(100vw - 32px)); padding: 14px;
+      border-radius: 14px; border: 1px solid var(--line); background: var(--panel);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    }
+    .panel h2 {
+      margin: 0 0 10px; font: 600 11px/1 var(--font); letter-spacing: .09em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    #cams { display: flex; flex-wrap: wrap; gap: 6px; }
+    #cams button, #all {
+      appearance: none; display: inline-flex; align-items: center; gap: 7px;
+      border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; min-height: 36px;
+      font: 500 13px/1 var(--font); color: var(--ink); background: rgba(255, 255, 255, .04); cursor: pointer;
+      transition: background .15s ease, border-color .15s ease;
+    }
+    #cams button i {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--chip);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--chip) 22%, transparent);
+    }
+    #cams button:hover, #all:hover { background: rgba(255, 255, 255, .1); }
+    #cams button[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--chip) 24%, transparent);
+      border-color: color-mix(in srgb, var(--chip) 62%, transparent);
+    }
+    #cams button:focus-visible, #all:focus-visible, .bar button:focus-visible,
+    .panel footer a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    #note {
+      margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line);
+      font: 400 13px/1.5 var(--font); color: var(--muted); min-height: 3.9em;
+    }
+    .panel footer { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+    #all { flex: 1; justify-content: center; }
+    .panel footer a {
+      flex: 1; min-height: 36px; display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 999px; padding: 8px 12px; text-decoration: none;
+      font: 600 13px/1 var(--font); color: #04121c; background: var(--brand);
+    }
+    .panel footer a:hover { background: #4ab4f2; }
+
+    .bar {
+      position: fixed; right: clamp(16px, 3.5vw, 44px); bottom: max(20px, env(safe-area-inset-bottom));
+      display: flex; gap: 4px; padding: 5px; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--panel);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    }
+    .bar button {
+      appearance: none; border: 0; border-radius: 999px; padding: 8px 13px; min-height: 36px;
+      font: 500 13px/1 var(--font); color: var(--ink); background: transparent; cursor: pointer;
+    }
+    .bar button[aria-pressed="true"] { background: rgba(255, 255, 255, .15); }
+
+    #loader {
+      position: fixed; inset: 0; display: grid; place-items: center; background: #0b0d10;
+      color: var(--muted); font: 14px var(--font); transition: opacity .7s ease;
+    }
+    #loader.done { opacity: 0; pointer-events: none; }
+
+    /* On a phone the panel and the light bar stacked at the bottom covered
+       nearly half the screen, leaving a crop of a cab door above them. The
+       bar moves to the top corner, where the sky is. */
+    @media (max-width: 860px) {
+      .title { max-width: calc(100vw - 150px); }
+      .title p { display: none; }
+      .panel {
+        width: calc(100vw - 24px); left: 12px; padding: 12px;
+        bottom: max(12px, env(safe-area-inset-bottom));
+      }
+      #cams button, #all, .panel footer a { padding: 7px 10px; min-height: 34px; font-size: 12.5px; }
+      #note { margin-top: 10px; padding-top: 10px; min-height: 0; font-size: 12.5px; }
+      .bar { top: clamp(12px, 3vw, 20px); right: 12px; bottom: auto; padding: 4px; }
+      .bar button { padding: 7px 10px; min-height: 32px; font-size: 12.5px; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <canvas id="gl" tabindex="0" aria-label="A 3D rigid lorry at a kerb. Drag to orbit, scroll or pinch to zoom. Keys 1 to 4 move between views."></canvas>
+
+  <div class="scrim" aria-hidden="true"></div>
+
+  <div class="title">
+    <!-- Relative, so the same files work at /blind-spot/ on a real domain and
+         at /neatcom-market/blind-spot/ on the GitHub Pages preview. -->
+    <a class="back" href="../">&larr; Neatcom</a>
+    <h1>What the cameras actually see</h1>
+    <p>A 26 tonne rigid, to scale. Every camera sits where we would fit it; every cone is drawn from that mounting point.</p>
+  </div>
+
+  <section class="panel" aria-label="Camera coverage">
+    <h2>Turn a camera on</h2>
+    <div id="cams"></div>
+    <p id="note"></p>
+    <footer>
+      <button type="button" id="all">Full system</button>
+      <a href="../contact/">Book a survey</a>
+    </footer>
+  </section>
+
+  <nav class="bar" aria-label="Light">
+    <button type="button" data-light="morning">Day</button>
+    <button type="button" data-light="golden">Dusk</button>
+    <button type="button" data-light="night">Night</button>
+  </nav>
+
+  <div id="loader">Building the vehicle</div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

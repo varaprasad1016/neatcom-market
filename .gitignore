@@ -2,3 +2,9 @@
 # Only the client-facing review (index.html + PDF) and README belong here.
 *.md
 !README.md
+
+# three.js, vendored into scene3d by `python _src/scene3d/vendor.py`.
+# Pinned and refetchable, so the library itself does not live in history;
+# the published copy under /blind-spot/vendor/ is what visitors load.
+_src/scene3d/vendor/
+_src/tools/node_modules/
