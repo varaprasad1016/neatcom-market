@@ -279,7 +279,7 @@ def scene_embed(poster: str, alt: str, query: str, heading: str, blurb: str,
     return f"""<section class="panel"><div class="wrap">
   <div class="section-head"><p class="eyebrow">See it, rather than read it</p>
     <h2>{e(heading)}</h2><p>{e(blurb)}</p></div>
-  <figure class="scene" data-src="{e(u('/blind-spot/') + '?' + query)}">
+  <figure class="scene" data-src="{e(u('/blind-spot/') + '?embed=1&' + query)}">
     <img src="{u('/assets/' + poster)}" alt="{e(alt)}" width="1600" height="900"
          loading="lazy" decoding="async">
     <button type="button" class="scene-go">{e(label)}</button>

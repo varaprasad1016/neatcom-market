@@ -13,6 +13,10 @@ import { buildScene } from './scene.js';
 
 const params = new URLSearchParams(location.search);
 const RECORD = params.has('record');
+// ?embed=1 — inside the site's own iframe, where the heading above the box
+// already says what this is and the back link leads nowhere useful.
+const EMBED = params.get('embed') === '1';
+if (EMBED) for (const el of document.querySelectorAll('.title, .scrim')) el.remove();
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Named vantages: camera position + look-at target. Every still and every flight uses these.

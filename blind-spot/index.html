@@ -146,7 +146,10 @@
     <p id="note"></p>
     <footer>
       <button type="button" id="all">Full system</button>
-      <a href="../contact/">Book a survey</a>
+      <!-- _top, because this page is also embedded in an iframe on the site:
+           without it the contact page opens inside the 16:9 box. On the
+           standalone page _top is this window, so it changes nothing. -->
+      <a href="../contact/" target="_top">Book a survey</a>
     </footer>
   </section>
 

@@ -30,6 +30,7 @@ argument needs, and so the checker can shoot each one.
 | `show` | `all`, or a comma list of `front,nearside,offside,rear,driver` |
 | `light` | `morning`, `golden`, `night` |
 | `quality` | `high`, `balanced`, `fast` (otherwise it picks, and drops a tier if frames run long) |
+| `embed` | `1` drops the heading and scrim, for the iframe on the site where the section heading already says what it is |
 | `record` | `1` hides the interface and plays a scripted tour on the page clock |
 
 ## Changing it
